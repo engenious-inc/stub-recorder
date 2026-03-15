@@ -100,7 +100,7 @@ open class StubRecorder: ProxyDelegate {
 		
 		self.init(sslCertPath: sslCertPath, sslPrivateKeyPath: sslPrivateKeyPath, host: host, port: port, endpoint: endpoint, logger: logger)
 		
-		self.testName = testName
+		self.testName = scenarioName
 		self.isRecording = record
 		self.stubMutators = stubMutators
 		
@@ -108,7 +108,10 @@ open class StubRecorder: ProxyDelegate {
 		self.defaultFileExtension = optionalFileExtension
 		
 		initStubResources(recordModePath: recordModePath, playbackModeRelativePath: playbackModeRelativePath, scenarioName: scenarioName)
-		initMappings(stubResources: self.stubResources!)
+		guard let resources = self.stubResources else {
+			throw NSError(domain: "StubRecorder", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to initialize stub resources"])
+		}
+		initMappings(stubResources: resources)
 	}
 	
 	private func newUnstubbedMappings() -> StubMappingsModel {
@@ -133,7 +136,7 @@ open class StubRecorder: ProxyDelegate {
 				storageLabel: "Recorded Stubs",
 				logger: self.logger
 			)
-			self.logger.info("recordedMappings '\(recordedMappings!.storageLabel)' created")
+			self.logger.info("recordedMappings '\(recordedMappings?.storageLabel ?? "unknown")' created")
 		} catch {
 			self.logger.info("FYI: Unable to create recordedMappings: \(error)")
 		}
@@ -232,11 +235,12 @@ open class StubRecorder: ProxyDelegate {
 		
 		for var mappings in [recordedMappings, sharedLocalMappings, sharedMappings] {
 			// Looking for stub for this request in test/Shared/SharedLocal folders
-			if let result = getMatchedResponse(for: request, in: &mappings) {
+			if let result = getMatchedResponse(for: request, in: &mappings),
+			   let resolvedMappings = mappings {
 				logMatchedRequest(
 					request: request,
 					uuid: uuid,
-					mappings: mappings!,
+					mappings: resolvedMappings,
 					map: result.map,
 					response: result.response
 				)
@@ -255,7 +259,7 @@ open class StubRecorder: ProxyDelegate {
 			return (request, nil)
 		}
 		
-		isNewMappingsCounter += 1
+		GlobalVars.storageModificationQueue.sync { isNewMappingsCounter += 1 }
 		logNewRequest(request: request, uuid: uuid)
 		
 		var map = StubMappingsModel.Map(requestID: uuid,
@@ -332,7 +336,11 @@ open class StubRecorder: ProxyDelegate {
 		
 		unstubbedMappings.addResponse(index, responseID: UUID().uuidString, responseHeaders: modifiedResponse.headers, responseStatus: Int(response.headers.status))
 		
-		let responseFile = "\(stubResources.recordResponsesPath)/\(unstubbedMappings.responseIdForMap(index: index))\(defaultFileExtension)"
+		guard let responseId = unstubbedMappings.responseIdForMap(index: index) else {
+			logger.error("Missing responseID for mapping at index \(index)")
+			return response
+		}
+		let responseFile = "\(stubResources.recordResponsesPath)/\(responseId)\(defaultFileExtension)"
 		do {
 			let folderExisted = FileManager.default.fileExists(atPath: stubResources.recordResponsesPath.url.path)
 			try FileManager.default.createDirectory(at: stubResources.recordResponsesPath.url,
@@ -394,18 +402,17 @@ public extension StubRecorder {
 	}
 	
 	private func writeAndFlush() {
-		guard isNewMappingsCounter > 0 else {
+		let counter = GlobalVars.storageModificationQueue.sync { isNewMappingsCounter }
+		guard counter > 0 else {
 			return
 		}
-		
+
 		guard let stubResources = stubResources else {
 			return
 		}
-		
+
 		// Remove requests without response
-		unstubbedMappings.mappings.removeAll { map in
-			map.responseStatus == 0
-		}
+		unstubbedMappings.removePendingMappings()
 		// Add rest of the mappings
 		unstubbedMappings.addMappings(fromMappingModel: recordedMappings?.stubMappingsModel)
 		
@@ -439,32 +446,33 @@ public extension StubRecorder {
 	
 	private func getMatchedResponse(for request: HTTPRequestData, in recordedMappings: inout StubStorage?) -> (map: StubMappingsModel.Map, response: HTTPResponseData)? {
 		
-		guard let mappingModel = recordedMappings?.stubMappingsModel else {
+		guard let storage = recordedMappings else {
 			return nil
 		}
-		
+		let mappingModel = storage.stubMappingsModel
+
 		for (index, map) in mappingModel.mappingsEnumerated()  {
 			guard map.activeIterations > 0 else {
 				continue
 			}
-			
+
 			guard doesRequestMatchEndpoint(request: request, map: map) else {
 				continue
 			}
-			
+
 			guard doesRequestBodyMatch(request: request, map: map) else {
 				continue
 			}
-			
+
 			guard doesRequestHeadersMatch(request: request, map: map) else {
 				continue
 			}
-			
+
 			mappingModel.decrementMappingIterations(index)
-			if recordedMappings!.recordMappings {
+			if storage.recordMappings {
 				unstubbedMappings.addMapping(map)
 			}
-			
+
 			// Response Delay - If there is a global override, always use that.
 			// If there is not a global override, use the recorded delay value unless
 			// it's 0.  If recorded delay is 0, use the 'defaultDelay' provided
@@ -474,16 +482,16 @@ public extension StubRecorder {
 					Double(GlobalVars.OVERRIDE_STUB_DELAY_MILLIS) / 1000.0 :
 					map.responseDelay == 0 ?
 						defaultDelay : map.responseDelay
-			
+
 			let deadline = Date().advanced(by: delayAmount)
 			Thread.sleep(until: deadline)
-			
-			let responsePath = recordMode ? recordedMappings!.recordResponsesPath :  recordedMappings!.playbackResponsesPath
-			
-			return (recordedMappings!.stubMappingsModel.mapForIndex(index),
+
+			let responsePath = storage.recordMappings ? storage.recordResponsesPath : storage.playbackResponsesPath
+
+			return (storage.stubMappingsModel.mapForIndex(index),
 					createHTTPResponseData(from: map, responsesPath: responsePath))
 		}
-		
+
 		return nil
 	}
 	
@@ -546,10 +554,10 @@ public extension StubRecorder {
 		if let responseFile = stubMap.responseID {
 			let contentPath = "\(responsesPath)/\(responseFile)\(defaultFileExtension)".url
 			if debugMode {
-				if FileManager.default.fileExists(atPath: contentPath.absoluteString) {
-					logger.info("Matched stub found but file does not exist at: '\(contentPath.absoluteString)'")
+				if !FileManager.default.fileExists(atPath: contentPath.path) {
+					logger.info("Matched stub found but file does not exist at: '\(contentPath.path)'")
 				} else {
-					logger.info("Loading response from: '\(contentPath.absoluteString)'")
+					logger.info("Loading response from: '\(contentPath.path)'")
 				}
 			}
 			responseData = (try? Data(contentsOf: contentPath)) ?? Data()
@@ -590,20 +598,11 @@ public  extension StubRecorder {
 			}
 			let addressData = port.address
 			port.invalidate()
-			
-			let addressLen = Int (addressData[1])
-			var portNumber = 0
-			for i in 0 ..< addressLen {
-				let offset = 2 + i
-				let v = Int(addressData[offset])
-				// Values are in reverse order, need to shift left every
-				// time we get a new value, except the first time
-				if portNumber != 0 {
-					portNumber = portNumber << 8
-				}
-				portNumber += v
-			}
-			return portNumber
+
+			// Port is stored as big-endian UInt16 at bytes 2-3 in sockaddr_in
+			guard addressData.count >= 4 else { return nil }
+			let portNumber = (Int(addressData[2]) << 8) | Int(addressData[3])
+			return portNumber > 0 ? portNumber : nil
 		}
 	}
 }
