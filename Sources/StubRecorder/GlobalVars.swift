@@ -5,10 +5,10 @@ public class GlobalVars {
 		ProcessInfo.processInfo.environment["BUNDLE_PATH"] as String? ?? Bundle(for: Self.self).resourcePath ?? ""
 	}
 	
-	static public var NETWORK_STUB_DEBUG =
+	static public let NETWORK_STUB_DEBUG =
 		["1","true","TRUE","on","ON"].contains(ProcessInfo.processInfo.environment["NETWORK_STUB_DEBUG"] as String? ?? "")
 	
-	static public var OVERRIDE_STUB_DELAY_MILLIS =
+	static public let OVERRIDE_STUB_DELAY_MILLIS =
 		Int(ProcessInfo.processInfo.environment["OVERRIDE_STUB_DELAY_MILLIS"] ?? "0") ?? 0
 	
 	static let storageModificationQueue: DispatchQueue = .init(label: "StubRecorderDelegateQueue", qos: .default)

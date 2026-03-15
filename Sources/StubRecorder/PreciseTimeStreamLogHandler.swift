@@ -2,17 +2,17 @@ import Foundation
 import Logging
 
 #if os(macOS) || os(tvOS) || os(iOS) || os(watchOS)
-let systemStderr = Darwin.stderr
-let systemStdout = Darwin.stdout
+nonisolated(unsafe) let systemStderr = Darwin.stderr
+nonisolated(unsafe) let systemStdout = Darwin.stdout
 #elseif os(Windows)
-let systemStderr = CRT.stderr
-let systemStdout = CRT.stdout
+nonisolated(unsafe) let systemStderr = CRT.stderr
+nonisolated(unsafe) let systemStdout = CRT.stdout
 #elseif canImport(Glibc)
-let systemStderr = Glibc.stderr!
-let systemStdout = Glibc.stdout!
+nonisolated(unsafe) let systemStderr = Glibc.stderr!
+nonisolated(unsafe) let systemStdout = Glibc.stdout!
 #elseif canImport(WASILibc)
-let systemStderr = WASILibc.stderr!
-let systemStdout = WASILibc.stdout!
+nonisolated(unsafe) let systemStderr = WASILibc.stderr!
+nonisolated(unsafe) let systemStdout = WASILibc.stdout!
 #else
 #error("Unsupported runtime")
 #endif
@@ -23,7 +23,7 @@ internal typealias CFilePointer = OpaquePointer
 internal typealias CFilePointer = UnsafeMutablePointer<FILE>
 #endif
 
-public struct PreciseStdioOutputStream: TextOutputStream {
+public struct PreciseStdioOutputStream: TextOutputStream, @unchecked Sendable {
 	internal let file: CFilePointer
 	internal let flushMode: FlushMode
 	
