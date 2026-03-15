@@ -2,7 +2,7 @@ import Foundation
 
 public class GlobalVars {
 	static public var BUNDLE_PATH: String {
-		ProcessInfo.processInfo.environment["BUNDLE_PATH"] as String? ?? Bundle(for: Self.self).resourcePath!
+		ProcessInfo.processInfo.environment["BUNDLE_PATH"] as String? ?? Bundle(for: Self.self).resourcePath ?? ""
 	}
 	
 	static public var NETWORK_STUB_DEBUG =

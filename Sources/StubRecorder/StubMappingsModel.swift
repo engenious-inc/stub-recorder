@@ -7,7 +7,7 @@ public class StubMappingsModel: Codable {
 	static let INITIAL_CAPACITY = 32
 	static let LOW_WATER_MARK = 4
 	
-	public var mappings: [Map]
+	public private(set) var mappings: [Map]
 	public var logger: Logger = StubLogger.stream_logger
 	public var label: String = "Unspecified mapping model"
 
@@ -95,9 +95,14 @@ public class StubMappingsModel: Codable {
 	}
 	
 	public func addMappings(fromMappingModel otherModel: StubMappingsModel?) {
-		otherModel?.mappings.forEach { recordedMap in
-			if !mappings.contains(where: { newMap in newMap.requestID == recordedMap.requestID }) {
-				addMapping(recordedMap)
+		GlobalVars.storageModificationQueue.sync {
+			otherModel?.mappings.forEach { recordedMap in
+				if !mappings.contains(where: { newMap in newMap.requestID == recordedMap.requestID }) {
+					if GlobalVars.NETWORK_STUB_DEBUG {
+						logger.info("Adding map to '\(label)' for requestID '\(recordedMap.requestID)' at index \(mappings.endIndex)")
+					}
+					mappings.append(recordedMap)
+				}
 			}
 		}
 	}
@@ -110,6 +115,12 @@ public class StubMappingsModel: Codable {
 		}
 	}
 	
+	public func removePendingMappings() {
+		GlobalVars.storageModificationQueue.sync {
+			mappings.removeAll { $0.responseStatus == 0 }
+		}
+	}
+
 	public func decrementMappingIterations(_ index: Int) {
 		GlobalVars.storageModificationQueue.sync {
 			mappings[index].decrementIterations()
@@ -117,35 +128,44 @@ public class StubMappingsModel: Codable {
 	}
 	
 	public func mapIndex(withRequestID uuid: String) -> Int? {
-		
-		let foundIndex = mappings.firstIndex(where: { $0.requestID == uuid })
-		if GlobalVars.NETWORK_STUB_DEBUG {
-			logger.info("Looking in  '\(label)' for index for request id: \(uuid), found: \(foundIndex ?? -1)")
+		return GlobalVars.storageModificationQueue.sync {
+			let foundIndex = mappings.firstIndex(where: { $0.requestID == uuid })
+			if GlobalVars.NETWORK_STUB_DEBUG {
+				logger.info("Looking in  '\(label)' for index for request id: \(uuid), found: \(foundIndex ?? -1)")
+			}
+			return foundIndex
 		}
-		
-		return foundIndex
 	}
-	
+
 	public func mapForIndex(_ index: Int) -> Map {
-		return mappings[index]
+		return GlobalVars.storageModificationQueue.sync {
+			mappings[index]
+		}
 	}
-	
-	public func responseIdForMap(index: Int) -> String {
-		return mappings[index].responseID!
+
+	public func responseIdForMap(index: Int) -> String? {
+		return GlobalVars.storageModificationQueue.sync {
+			mappings[index].responseID
+		}
 	}
-	
+
 	public func pendingRequests() -> [StubMappingsModel.Map] {
-		let response = mappings.filter { $0.responseStatus == 0 }
-		return response
+		return GlobalVars.storageModificationQueue.sync {
+			mappings.filter { $0.responseStatus == 0 }
+		}
 	}
-	
+
 	public func responseFilenameSet(withExtension: String = "") -> Set<String> {
-		let responseIdSet = Set(mappings.compactMap { $0.responseID })
-		return Set(responseIdSet.map {"\($0)\(withExtension)"})
+		return GlobalVars.storageModificationQueue.sync {
+			let responseIdSet = Set(mappings.compactMap { $0.responseID })
+			return Set(responseIdSet.map {"\($0)\(withExtension)"})
+		}
 	}
-	
+
 	public func mappingsEnumerated() -> EnumeratedSequence<[Map]> {
-		return mappings.enumerated()
+		return GlobalVars.storageModificationQueue.sync {
+			mappings.enumerated()
+		}
 	}
 	
 	public static func create(data: Data) throws -> StubMappingsModel {

@@ -48,3 +48,4 @@ ssl/*.pfx
 ssl/*.srl
 ssl/*.key
 ssl/*.conf
+.claude/

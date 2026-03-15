@@ -52,10 +52,10 @@ public struct StubResources {
 	}
 	
 	var playbackResponsesSharedPath: String {
-		playbackRoot.withPathParts([playbackRelativePath, sharedFolder, hostName, mappingsFile])
+		playbackRoot.withPathParts([playbackRelativePath, sharedFolder, hostName, responsesFolder])
 	}
-	
+
 	var playbackResponsesSharedLocalPath: String {
-		playbackRoot.withPathParts([playbackRelativePath, sharedLocalFolder, hostName, mappingsFile])
+		playbackRoot.withPathParts([playbackRelativePath, sharedLocalFolder, hostName, responsesFolder])
 	}
 }

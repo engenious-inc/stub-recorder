@@ -58,7 +58,7 @@ public extension String {
 	
 	func replacing(regex: String, with value: String) -> String {
 		if let regex = try? NSRegularExpression(pattern: regex) {
-			let range = NSRange(location: 0, length:  self.count)
+			let range = NSRange(location: 0, length: self.utf16.count)
 			return regex.stringByReplacingMatches(in: self, options: [], range: range, withTemplate: value)
 		}
 		return self
@@ -143,35 +143,38 @@ extension Dictionary where Key == String, Value == Any {
 			if var myValueString = myValueAnyHashable as? String,
 			   let otherValueString = otherValueAnyHashable as? String,
 			   myValueString.hasPrefix("%REGEX=") {
-				
+
 				myValueString.remove(prefix: "%REGEX=")
-				return otherValueString ~= myValueString
+				guard otherValueString ~= myValueString else { return false }
+				continue
 			}
-			
+
 			if var myValueString = myValueAnyHashable as? String,
 			   let otherValueString = otherValueAnyHashable as? String,
 			   myValueString.hasPrefix("%CONTAINS=") {
-				
+
 				myValueString.remove(prefix: "%CONTAINS=")
 				let myValueStringComponents = myValueString.components(separatedBy: ",")
 				let result = myValueStringComponents.filter {
 					otherValueString.contains($0)
 				}
-				
-				return result.count == myValueStringComponents.count
+
+				guard result.count == myValueStringComponents.count else { return false }
+				continue
 			}
-			
+
 			if var myValueString = myValueAnyHashable as? String,
 			   let otherValueString = otherValueAnyHashable as? String,
 			   myValueString.hasPrefix("%IGNORE_ORDER=") {
-				
+
 				myValueString.remove(prefix: "%IGNORE_ORDER=")
 				let myValueStringComponents = myValueString.components(separatedBy: ",").sorted()
 				let otherValueStringComponents = otherValueString.components(separatedBy: ",").sorted()
-				
-				return myValueStringComponents == otherValueStringComponents
+
+				guard myValueStringComponents == otherValueStringComponents else { return false }
+				continue
 			}
-			
+
 			guard myValueAnyHashable == otherValueAnyHashable else {
 				return false
 			}
