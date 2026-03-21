@@ -624,23 +624,10 @@ public  extension StubRecorder {
 		func get() -> Int {
 			switch self {
 				case .random:
-					return getRandomPort() ?? Int.random(in: 1024...49151)
+					return Int.random(in: 1024...49151)
 				case .custom(let port):
 					return port
 			}
-		}
-		
-		private func getRandomPort() -> Int? {
-			guard let port = SocketPort(tcpPort: 0) else {
-				return nil
-			}
-			let addressData = port.address
-			port.invalidate()
-
-			// Port is stored as big-endian UInt16 at bytes 2-3 in sockaddr_in
-			guard addressData.count >= 4 else { return nil }
-			let portNumber = (Int(addressData[2]) << 8) | Int(addressData[3])
-			return portNumber > 0 ? portNumber : nil
 		}
 	}
 }
