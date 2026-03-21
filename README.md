@@ -156,6 +156,22 @@ Set `record: .off` (the default). The library matches incoming requests against 
 
 ---
 
+## Recording on a Real iOS Device
+
+On the **iOS Simulator**, `recordModePath` points to a macOS filesystem path and stubs are written directly. On a **real device**, the app is sandboxed and cannot access the Mac filesystem. StubRecorder handles this automatically — no API changes needed.
+
+When running on a real device with `record: .on`, stubs are saved to the **UI test runner's** `Documents/StubRecorder/` directory (StubRecorder runs inside the XCUITest runner process, not the app under test). After tests finish, use the pull script to transfer them to your Mac:
+
+```bash
+STUB_RECORDER_BUNDLE_ID=com.example.appUITests.xctrunner ./Scripts/pull-device-stubs.sh
+```
+
+> **Important:** Use the UI test runner's bundle ID (e.g. `com.example.appUITests.xctrunner`), not the app-under-test's bundle ID.
+
+The script auto-discovers a connected device (or pass a UDID as an argument) and copies the recorded stubs to the `recordModePath` directory on your Mac. Requires Xcode 15+ (`xcrun devicectl`).
+
+---
+
 ## Request Matching
 
 StubRecorder matches requests by comparing the incoming request against each mapping entry. Matching is checked in this order: `scenarioName` stubs → `SharedLocal` stubs → `Shared` stubs.

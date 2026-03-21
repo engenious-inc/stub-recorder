@@ -112,6 +112,32 @@ open class StubRecorder: ProxyDelegate {
 			throw NSError(domain: "StubRecorder", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to initialize stub resources"])
 		}
 		initMappings(stubResources: resources)
+
+		#if !targetEnvironment(simulator) && !os(macOS)
+		if record == .on {
+			logger.warning("""
+			[StubRecorder] Running on a real device. Stubs will be recorded to the UI test runner's sandbox:
+			  \(resources.recordRoot)
+			To pull stubs to your Mac, run:
+			  STUB_RECORDER_BUNDLE_ID=<your.ui-test-runner.bundle.id> Scripts/pull-device-stubs.sh
+			Note: Use the UI test runner's bundle ID (e.g. com.example.appUITests.xctrunner), not the app under test.
+			""")
+
+			let metadataPath = resources.recordRoot + "/stub-recorder-metadata.json"
+			let metadata: [String: String] = [
+				"macRecordRoot": resources.originalRecordRoot,
+				"scenarioName": resources.scenarioName,
+				"hostName": resources.hostName
+			]
+			if let data = try? JSONSerialization.data(withJSONObject: metadata, options: .prettyPrinted) {
+				try? FileManager.default.createDirectory(
+					at: URL(fileURLWithPath: resources.recordRoot),
+					withIntermediateDirectories: true
+				)
+				try? data.write(to: URL(fileURLWithPath: metadataPath), options: .atomic)
+			}
+		}
+		#endif
 	}
 	
 	private func newUnstubbedMappings() -> StubMappingsModel {
@@ -122,7 +148,15 @@ open class StubRecorder: ProxyDelegate {
 		if stubResources != nil {
 			return
 		}
-		stubResources = .init(recordRoot: recordModePath, playbackRoot: bundlePath, playbackRelativePath: playbackModeRelativePath, scenarioName: scenarioName, hostName: endpointHost)
+		let effectiveRoot = StubResources.effectiveRecordRoot(requestedPath: recordModePath)
+		stubResources = .init(
+			recordRoot: effectiveRoot,
+			originalRecordRoot: recordModePath,
+			playbackRoot: bundlePath,
+			playbackRelativePath: playbackModeRelativePath,
+			scenarioName: scenarioName,
+			hostName: endpointHost
+		)
 	}
 	
 	private func initMappings(stubResources: StubResources) {
@@ -417,6 +451,10 @@ public extension StubRecorder {
 		unstubbedMappings.addMappings(fromMappingModel: recordedMappings?.stubMappingsModel)
 		
 		do {
+			try FileManager.default.createDirectory(
+				at: stubResources.recordMappingsPath.url.deletingLastPathComponent(),
+				withIntermediateDirectories: true
+			)
 			try unstubbedMappings.jsonData().write(to: stubResources.recordMappingsPath.url, options: [.atomic])
 			
 			// Try to force the file to persist
