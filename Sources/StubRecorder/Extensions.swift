@@ -12,6 +12,11 @@ public extension Data {
 		guard let json = try? JSONSerialization.jsonObject(with: self, options: .allowFragments) else {
 			return self
 		}
+        guard (json as? NSDictionary) != nil ||
+              (json as? [Any]) != nil ||
+              (json as? [AnyHashable: Any]) != nil else {
+            return self
+        }
 		return (try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])) ?? self
 	}
 }
